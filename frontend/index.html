@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>HUNTER — Rise Again</title>
-  <link rel="stylesheet" href="/styles.css?v=user-guide">
+  <link rel="stylesheet" href="/styles.css?v=archive-password-error">
 </head>
 <body>
   <div id="aria-announcer" class="visually-hidden" aria-live="polite"></div>
@@ -88,7 +88,7 @@
                 autocapitalize="none"
                 spellcheck="false"
                 data-error="sender-email-error"
-                placeholder="sender1@gmail.com"
+                placeholder="sender@example.com"
               >
               <div id="sender-email-error" class="error-msg">Enter a valid Gmail address.</div>
             </div>
@@ -103,7 +103,7 @@
                   name="app_password"
                   type="password"
                   autocomplete="current-password"
-                  placeholder="xxxx xxxx xxxx xxxx"
+                  placeholder="Enter 16-character App Password"
                 >
                 <button type="button" id="toggle-sender-pw" class="btn btn-ghost btn-sm" aria-pressed="false" aria-label="Show App Password">Show</button>
               </div>
@@ -152,14 +152,14 @@
           <div class="stack-md">
             <div class="field-group">
               <label for="recipients-input">Target / receiving email addresses (one per line)</label>
-              <span class="hint">Blank lines and duplicates are ignored. Use “Priya Sharma, priya@gmail.com” for a name; {first_name} and {name} personalize automatically.</span>
+              <span class="hint">Blank lines and duplicates are ignored. Use “Alex Example, alex@example.com” for a name; {first_name} and {name} personalize automatically.</span>
               <textarea
                 id="recipients-input"
                 rows="7"
                 autocorrect="off"
                 autocapitalize="none"
                 spellcheck="false"
-                placeholder="thsta@gmail.com&#10;Priya Sharma, priya.sharma@gmail.com&#10;recruiter@company.com"
+                placeholder="alex@example.com&#10;Alex Example, alex@example.com&#10;recruiter@company.example"
               ></textarea>
               <div id="recipient-parse-meta" class="parse-meta">Paste or type addresses above.</div>
             </div>
@@ -279,9 +279,10 @@
         <div id="archive-locked-panel" class="archive-controls">
           <p class="muted">Archive access is verified by the backend; the password is not kept in the page.</p>
           <div class="archive-password-row">
-            <input id="archive-password" type="password" autocomplete="current-password" placeholder="Archive password" aria-label="Archive password">
+            <input id="archive-password" type="password" autocomplete="current-password" placeholder="Archive password" aria-label="Archive password" aria-describedby="archive-password-error">
             <button type="button" id="unlock-archive-btn" class="btn btn-secondary">Unlock Archive</button>
           </div>
+          <p id="archive-password-error" class="archive-password-error" role="alert" hidden></p>
         </div>
 
         <div id="archive-unlocked-panel" hidden>
@@ -364,8 +365,8 @@
         <section class="guide-section">
           <h3>4. Recipients and name placeholders</h3>
           <p>Paste one recipient per line in the Targets box. You can enter an address alone or include a name, for example:</p>
-          <pre class="guide-example">email@domain.com
-Priya Sharma, priya.sharma@gmail.com</pre>
+          <pre class="guide-example">recipient@example.com
+Alex Example, alex@example.com</pre>
           <p>Blank lines and duplicate addresses are skipped automatically. Use <code>{first_name}</code> or <code>{name}</code> in your Subject or Body to personalize each email. HUNTER uses the supplied name or infers a first name from the email address; if it cannot infer one, it uses “there”.</p>
         </section>
 
@@ -380,12 +381,12 @@ Priya Sharma, priya.sharma@gmail.com</pre>
         <section class="guide-section">
           <h3>6. Outreach Tracker and archive</h3>
           <p>Review sent records in the Outreach Tracker. Select rows and use <strong>Delete Selected</strong> to remove them, or choose <strong>Save &amp; Remove Selected</strong> to save them in the local <code>data/</code> archive and remove them from the active tracker.</p>
-          <p>To view saved records, enter the archive password (default: <code>user knew</code>) and click <strong>Unlock Archive</strong>. Click <strong>Lock Archive</strong> when you are done.</p>
+          <p>To view saved records, enter your configured archive password and click <strong>Unlock Archive</strong>. Click <strong>Lock Archive</strong> when you are done.</p>
         </section>
       </div>
     </div>
   </dialog>
 
-  <script src="/app.js?v=user-guide"></script>
+  <script src="/app.js?v=archive-password-error"></script>
 </body>
 </html>

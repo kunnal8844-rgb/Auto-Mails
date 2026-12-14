@@ -518,9 +518,15 @@
 
   async function unlockArchive() {
     const passwordInput = $("#archive-password");
+    const passwordError = $("#archive-password-error");
+    passwordError.hidden = true;
+    passwordError.textContent = "";
+    passwordInput.removeAttribute("aria-invalid");
     const password = passwordInput.value;
     if (!password) {
-      showBanner("Enter the archive password to unlock saved records.", "error");
+      passwordError.textContent = "Enter the archive password.";
+      passwordError.hidden = false;
+      passwordInput.setAttribute("aria-invalid", "true");
       passwordInput.focus();
       return;
     }
@@ -540,7 +546,11 @@
       showBanner(`Archive unlocked: ${state.archiveRecords.length} record(s).`, "success");
     } catch (err) {
       passwordInput.value = "";
+      passwordError.textContent = err.message;
+      passwordError.hidden = false;
+      passwordInput.setAttribute("aria-invalid", "true");
       showBanner(err.message, "error");
+      passwordInput.focus();
     }
   }
 
@@ -878,6 +888,11 @@
     $("#unlock-archive-btn").addEventListener("click", unlockArchive);
     $("#archive-password").addEventListener("keydown", (event) => {
       if (event.key === "Enter") unlockArchive();
+    });
+    $("#archive-password").addEventListener("input", () => {
+      $("#archive-password-error").hidden = true;
+      $("#archive-password-error").textContent = "";
+      $("#archive-password").removeAttribute("aria-invalid");
     });
     $("#lock-archive-btn").addEventListener("click", () => {
       lockArchive();

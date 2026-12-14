@@ -3,6 +3,12 @@
 .env.*
 !.env.example
 
+# Runtime data
+data/
+*.db
+*.sqlite
+*.sqlite3
+
 # Virtual environments
 .venv/
 venv/
@@ -19,14 +25,3 @@ htmlcov/
 
 # Local editor settings
 .vscode/
-
-# Generated runtime data & uploads
-data/outreach.db
-data/outreach.db-*
-data/drafts.json
-data/resume_profile.json
-data/senders.json
-data/leads.csv
-data/outreach_archive.json
-data/outreach_archive_auth.json
-data/uploads/

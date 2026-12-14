@@ -261,6 +261,11 @@ code {
   flex: 1 1 190px;
 }
 
+.archive-password-error {
+  color: var(--danger);
+  font-size: 0.84rem;
+}
+
 .selection-cell {
   width: 2.5rem;
   text-align: center !important;

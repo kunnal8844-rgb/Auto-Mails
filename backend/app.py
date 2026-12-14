@@ -8,6 +8,7 @@ import hashlib
 import hmac
 import io
 import json
+import logging
 import os
 import random
 import re
@@ -27,9 +28,9 @@ from urllib.parse import urlsplit
 
 import requests
 from dotenv import load_dotenv, set_key
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import BackgroundTasks, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from pypdf import PdfReader
@@ -66,8 +67,11 @@ VALID_STATUSES = {
     "FAILED",
 }
 SENT_COUNT_STATUSES = ("TEST_SENT", "SENT", "DELIVERED", "OPENED", "REPLIED")
-ARCHIVE_DEFAULT_PASSWORD = "8844"
+ARCHIVE_DEFAULT_PASSWORD = os.getenv("ARCHIVE_DEFAULT_PASSWORD", "").strip()
+ARCHIVE_ALERT_EMAIL = os.getenv("ARCHIVE_ALERT_EMAIL", "").strip()
 ARCHIVE_HASH_ITERATIONS = 310_000
+ARCHIVE_FAILED_ATTEMPT_ALERT_THRESHOLD = 4
+logger = logging.getLogger(__name__)
 LEAD_COLUMNS = ["company", "role", "recruiter_name", "recruiter_email", "notes"]
 EMAIL_REGEX = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 EMAIL_IN_TEXT_REGEX = re.compile(
@@ -134,6 +138,9 @@ _SEND_JOBS: dict[str, dict[str, Any]] = {}
 _SENDERS_LOCK = threading.Lock()
 _ARCHIVE_LOCK = threading.Lock()
 _ARCHIVE_AUTH_LOCK = threading.Lock()
+_ARCHIVE_FAILURE_LOCK = threading.Lock()
+_ARCHIVE_FAILED_ATTEMPTS = 0
+_ARCHIVE_FAILURE_ALERT_SENT = False
 
 # ---------------------------------------------------------------------------
 # FastAPI app
@@ -146,7 +153,7 @@ app = FastAPI(
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=["http://127.0.0.1:8000", "http://localhost:8000"],
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -702,6 +709,11 @@ def _new_archive_password_record(password: str) -> dict[str, Any]:
 def _load_archive_password_record() -> dict[str, Any]:
     with _ARCHIVE_AUTH_LOCK:
         if not ARCHIVE_AUTH_PATH.exists():
+            if not ARCHIVE_DEFAULT_PASSWORD:
+                raise HTTPException(
+                    status_code=500,
+                    detail="Configure ARCHIVE_DEFAULT_PASSWORD in .env before initializing the archive.",
+                )
             record = _new_archive_password_record(ARCHIVE_DEFAULT_PASSWORD)
             _write_json_atomic(ARCHIVE_AUTH_PATH, record)
             return record
@@ -729,6 +741,25 @@ def _verify_archive_password(password: str) -> bool:
         "sha256", password.encode("utf-8"), salt, int(record["iterations"])
     )
     return hmac.compare_digest(candidate_hash, expected_hash)
+
+
+def _record_archive_auth_failure() -> bool:
+    global _ARCHIVE_FAILED_ATTEMPTS, _ARCHIVE_FAILURE_ALERT_SENT
+    with _ARCHIVE_FAILURE_LOCK:
+        if _ARCHIVE_FAILURE_ALERT_SENT:
+            return False
+        _ARCHIVE_FAILED_ATTEMPTS += 1
+        if _ARCHIVE_FAILED_ATTEMPTS < ARCHIVE_FAILED_ATTEMPT_ALERT_THRESHOLD:
+            return False
+        _ARCHIVE_FAILURE_ALERT_SENT = True
+        return True
+
+
+def _reset_archive_auth_failures() -> None:
+    global _ARCHIVE_FAILED_ATTEMPTS, _ARCHIVE_FAILURE_ALERT_SENT
+    with _ARCHIVE_FAILURE_LOCK:
+        _ARCHIVE_FAILED_ATTEMPTS = 0
+        _ARCHIVE_FAILURE_ALERT_SENT = False
 
 
 def _read_archive_records() -> list[dict[str, Any]]:
@@ -1018,6 +1049,36 @@ def send_via_gmail_smtp(
         server.ehlo()
         server.login(gmail_user, cleaned_password)
         server.send_message(msg)
+
+
+def _send_archive_security_alert() -> None:
+    settings = get_settings()
+    if (
+        not EMAIL_REGEX.fullmatch(ARCHIVE_ALERT_EMAIL)
+        or not settings["gmail_user"]
+        or not settings["gmail_app_password"]
+    ):
+        logger.error(
+            "Archive security alert not sent; configure ARCHIVE_ALERT_EMAIL, "
+            "GMAIL_USER, and GMAIL_APP_PASSWORD in .env."
+        )
+        return
+
+    timestamp = datetime.now().astimezone().isoformat(timespec="seconds")
+    try:
+        send_via_gmail_smtp(
+            gmail_user=settings["gmail_user"],
+            app_password=settings["gmail_app_password"],
+            sender_name=settings["sender_name"] or "HUNTER Security Alert",
+            to_email=ARCHIVE_ALERT_EMAIL,
+            subject="Security alert: repeated archive password failures",
+            body=(
+                f"The archive received {ARCHIVE_FAILED_ATTEMPT_ALERT_THRESHOLD} "
+                f"consecutive incorrect password attempts at {timestamp}."
+            ),
+        )
+    except (OSError, smtplib.SMTPException) as exc:
+        logger.error("Archive security alert email failed (%s).", type(exc).__name__)
 
 
 def _extract_first_name(email: str, explicit_name: str = "") -> str:
@@ -1899,11 +1960,22 @@ def archive_logs(payload: LogIdsRequest, request: Request) -> dict[str, Any]:
     return {"archived_count": len(records_to_archive)}
 
 
-@app.post("/api/archive/unlock")
-def unlock_archive(payload: ArchiveUnlockRequest, request: Request) -> dict[str, Any]:
+@app.post("/api/archive/unlock", response_model=None)
+def unlock_archive(
+    payload: ArchiveUnlockRequest,
+    request: Request,
+    background_tasks: BackgroundTasks,
+) -> dict[str, Any] | JSONResponse:
     _require_local_page_origin(request)
     if not _verify_archive_password(payload.password):
-        raise HTTPException(status_code=401, detail="Incorrect archive password.")
+        if _record_archive_auth_failure():
+            background_tasks.add_task(_send_archive_security_alert)
+        return JSONResponse(
+            status_code=401,
+            content={"detail": "Wrong password."},
+            background=background_tasks,
+        )
+    _reset_archive_auth_failures()
     with _ARCHIVE_LOCK:
         records = _read_archive_records()
     return {"records": records, "count": len(records)}

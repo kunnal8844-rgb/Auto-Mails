@@ -44,13 +44,14 @@ Open **http://127.0.0.1:8000**.
    ```
 
 4. Click **Save Sender Pool**.
-5. In Test Mode, paste a few email addresses you own, one per line. For explicit names, use `Priya Sharma, priya.sharma@example.com`.
+5. In Test Mode, paste a few email addresses you own, one per line. For explicit names, use `Alex Example, alex@example.com`.
 6. Click **Send Test Emails (Instant)**. HUNTER sends one immediate email per unique valid address and prefixes the Subject with `[TEST]`.
 
 Test Mode is not a dry run: it delivers email to the addresses in the recipient box. Only proceed to Live Mode when the copy and recipient list are correct.
 
 ## Data
 
-Runtime data is stored locally under `data/` and excluded from Git, including sender credentials, recipient lists, SQLite logs, drafts, resume details, uploaded files, and the archive. The initial archive password is `8844`; change it after the first unlock if you prefer a different password. The password verifier is stored as a salted hash in `data/outreach_archive_auth.json`.
+Runtime data is stored locally under `data/` and excluded from Git, including sender credentials, recipient lists, SQLite logs, drafts, resume details, uploaded files, and the archive. Configure `ARCHIVE_DEFAULT_PASSWORD` in `.env` before first use; the password verifier is stored as a salted hash in `data/outreach_archive_auth.json`.
+Configure `ARCHIVE_ALERT_EMAIL` to receive a notification after four consecutive failed archive unlock attempts. Alerts are sent through the configured `GMAIL_USER` and `GMAIL_APP_PASSWORD` SMTP credentials.
 
 Never commit `.env` or local files from `data/`. The `.gitignore` keeps those files and local editor/virtual-environment settings out of a future GitHub push. `.env.example` contains placeholders only and can be tracked as a configuration template.
