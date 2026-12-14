@@ -1,0 +1,391 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>HUNTER — Rise Again</title>
+  <link rel="stylesheet" href="/styles.css?v=user-guide">
+</head>
+<body>
+  <div id="aria-announcer" class="visually-hidden" aria-live="polite"></div>
+
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <div class="brand">
+        <div class="brand-lockup">
+          <h1 class="brand-wordmark" aria-label="HUNTER">
+            <span class="brand-h">H</span><span class="brand-rest">UNTER</span>
+          </h1>
+          <span class="brand-tagline">Rise Again</span>
+        </div>
+      </div>
+
+      <div class="topbar-metrics">
+        <div class="sender-status-actions">
+          <button
+            type="button"
+            id="health-pill"
+            class="meta-pill meta-pill-neutral status-guide-trigger"
+            aria-haspopup="dialog"
+            aria-controls="user-guide-dialog"
+          >Checking pool…</button>
+          <button
+            type="button"
+            id="user-guide-btn"
+            class="btn btn-secondary btn-sm"
+            aria-haspopup="dialog"
+            aria-controls="user-guide-dialog"
+          >User Guide</button>
+        </div>
+        <span id="phase-pill" class="meta-pill meta-pill-test">TEST MODE · 0s</span>
+        <span id="quota-pill" class="meta-pill meta-pill-quota">
+          Sent today: <strong id="header-sent-count">0</strong>
+        </span>
+      </div>
+    </div>
+  </header>
+
+  <main class="container main-content">
+    <div id="global-banner" class="banner" role="status" aria-live="polite" hidden></div>
+
+    <div class="workspace-grid">
+      <!-- LEFT COLUMN: 1-5 Sender Pool & Per-Sender Email Composer -->
+      <section class="card" aria-labelledby="senders-heading">
+        <div class="card-header">
+          <div>
+            <span class="eyebrow">Sender Pool · 1–5 Accounts · No App-Side Daily Cap</span>
+            <h2 id="senders-heading">Gmail Accounts &amp; Message</h2>
+          </div>
+          <span id="pool-capacity-badge" class="meta-pill meta-pill-neutral">0 active senders</span>
+        </div>
+
+        <!-- 5-Slot Selector Tabs -->
+        <div id="sender-tabs" class="sender-tabs" role="tablist" aria-label="Sender Gmail slots"></div>
+
+        <!-- Active Slot Editor + Per-Sender Message -->
+        <form id="sender-form" class="stack-md" aria-labelledby="senders-heading" novalidate>
+          <div class="slot-header-row">
+            <label class="toggle-label" for="sender-enabled">
+              <input type="checkbox" id="sender-enabled" name="enabled">
+              <span>Enable <strong id="active-slot-label">Sender #1</strong> in rotation</span>
+            </label>
+            <span id="slot-quota-chip" class="status-badge badge-sent">0 sent today</span>
+          </div>
+
+          <div class="two-col">
+            <div class="field-group">
+              <label for="sender-name">Display name</label>
+              <input id="sender-name" name="display_name" type="text" autocomplete="name" placeholder="Alex Morgan">
+            </div>
+            <div class="field-group">
+              <label for="sender-email">Gmail address</label>
+              <input
+                id="sender-email"
+                name="gmail_user"
+                type="email"
+                autocomplete="email"
+                autocorrect="off"
+                autocapitalize="none"
+                spellcheck="false"
+                data-error="sender-email-error"
+                placeholder="sender1@gmail.com"
+              >
+              <div id="sender-email-error" class="error-msg">Enter a valid Gmail address.</div>
+            </div>
+          </div>
+
+          <div class="two-col">
+            <div class="field-group">
+              <label for="sender-password">Google App Password (16 characters)</label>
+              <div class="password-row">
+                <input
+                  id="sender-password"
+                  name="app_password"
+                  type="password"
+                  autocomplete="current-password"
+                  placeholder="xxxx xxxx xxxx xxxx"
+                >
+                <button type="button" id="toggle-sender-pw" class="btn btn-ghost btn-sm" aria-pressed="false" aria-label="Show App Password">Show</button>
+              </div>
+              <span id="sender-pw-status" class="secret-status">Stored on the backend; never returned to the browser.</span>
+            </div>
+          </div>
+
+          <div class="divider"></div>
+
+          <div class="composer-header">
+            <div>
+              <h3 class="composer-title">Email Content for <span id="composer-slot-name">Sender #1</span></h3>
+              <p class="muted">Written directly here — never requires editing backend code.</p>
+            </div>
+            <button type="button" id="copy-all-btn" class="btn btn-secondary btn-sm">Copy to All Active Senders</button>
+          </div>
+
+          <div class="field-group">
+            <label for="sender-subject">Subject</label>
+            <input id="sender-subject" name="subject" type="text" placeholder="Quick question about engineering roles">
+          </div>
+
+          <div class="field-group">
+            <label for="sender-body">Body</label>
+            <textarea id="sender-body" name="body" rows="6" placeholder="Hi there,&#10;&#10;Write or paste your outreach email message here..."></textarea>
+          </div>
+
+          <div class="slot-actions">
+            <button type="button" id="clear-pw-btn" class="btn btn-ghost btn-sm">Clear saved password</button>
+            <button type="submit" id="save-senders-btn" class="btn btn-secondary">Save Sender Pool</button>
+          </div>
+        </form>
+      </section>
+
+      <!-- RIGHT COLUMN: Stacked Recipients, Mode, Lag & Launch -->
+      <section class="stack-lg" aria-labelledby="launch-heading">
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <span class="eyebrow">Targets &amp; Execution</span>
+              <h2 id="launch-heading">Recipients &amp; Send Mode</h2>
+            </div>
+            <span id="recipient-count-badge" class="meta-pill meta-pill-ok">0 valid recipients</span>
+          </div>
+
+          <div class="stack-md">
+            <div class="field-group">
+              <label for="recipients-input">Target / receiving email addresses (one per line)</label>
+              <span class="hint">Blank lines and duplicates are ignored. Use “Priya Sharma, priya@gmail.com” for a name; {first_name} and {name} personalize automatically.</span>
+              <textarea
+                id="recipients-input"
+                rows="7"
+                autocorrect="off"
+                autocapitalize="none"
+                spellcheck="false"
+                placeholder="thsta@gmail.com&#10;Priya Sharma, priya.sharma@gmail.com&#10;recruiter@company.com"
+              ></textarea>
+              <div id="recipient-parse-meta" class="parse-meta">Paste or type addresses above.</div>
+            </div>
+
+            <fieldset class="fieldset">
+              <legend>Outreach Mode</legend>
+              <div class="radio-grid">
+                <label class="radio-card" for="mode-test">
+                  <input type="radio" id="mode-test" name="outreach_phase" value="test" checked>
+                  <span class="radio-card-body">
+                    <span class="radio-card-title">Test Mode (Instant)</span>
+                    <span class="radio-card-desc">Sends to listed addresses instantly with a <code>[TEST]</code> subject marker.</span>
+                  </span>
+                </label>
+                <label class="radio-card" for="mode-live">
+                  <input type="radio" id="mode-live" name="outreach_phase" value="live">
+                  <span class="radio-card-body">
+                    <span class="radio-card-title">Live Mode (SMTP + Lag)</span>
+                    <span class="radio-card-desc">Rotates active senders with no app-side daily cap.</span>
+                  </span>
+                </label>
+              </div>
+
+              <!-- Live Mode Lag Selector -->
+              <div id="live-mode-panel" class="mode-subpanel" hidden>
+                <div class="field-group">
+                  <label for="lag-preset-select">Random delay lag between sends</label>
+                  <select id="lag-preset-select" name="lag_preset">
+                    <option value="60-80">60-80 sec (Recommended starter)</option>
+                    <option value="60-100">60-100 sec (Moderate pacing)</option>
+                    <option value="60-120">60-120 sec (Conservative pacing)</option>
+                  </select>
+                </div>
+              </div>
+            </fieldset>
+
+            <!-- Pool Quota Progress -->
+            <div class="quota-card">
+              <div class="quota-row">
+                <span>Live emails sent today</span>
+                <strong id="pool-quota-text">0 sent today</strong>
+              </div>
+              <p class="muted">Counter for visibility only; the app does not impose a daily cap.</p>
+            </div>
+
+            <!-- Live Job Progress Panel -->
+            <div id="live-job-panel" class="job-panel" hidden>
+              <div class="quota-row">
+                <strong id="job-status-title">Sending live campaign…</strong>
+                <span id="job-progress-text">0 / 0</span>
+              </div>
+              <progress id="job-progress-bar" max="1" value="0">0%</progress>
+              <p id="job-detail-text" class="muted"></p>
+              <button type="button" id="stop-job-btn" class="btn btn-secondary btn-sm">Stop Remaining Sends</button>
+            </div>
+
+            <button type="button" id="send-action-btn" class="btn btn-crimson btn-full">
+              Send Test Emails (Instant)
+            </button>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <!-- BOTTOM FULL-WIDTH: Outreach Tracker -->
+    <section class="card tracker-section" aria-labelledby="tracker-heading">
+      <div class="card-header-compact">
+        <div>
+          <span class="eyebrow">SQLite Activity Log</span>
+          <h2 id="tracker-heading">Outreach Tracker</h2>
+        </div>
+        <button type="button" id="refresh-logs-btn" class="btn btn-secondary btn-sm">Refresh</button>
+      </div>
+
+      <div class="tracker-actions">
+        <label class="toggle-label" for="select-all-logs">
+          <input type="checkbox" id="select-all-logs">
+          <span>Select all visible</span>
+        </label>
+        <div class="tracker-action-buttons">
+          <button type="button" id="delete-selected-btn" class="btn btn-ghost btn-sm" disabled>Delete Selected</button>
+          <button type="button" id="archive-selected-btn" class="btn btn-secondary btn-sm" disabled>Save &amp; Remove Selected</button>
+        </div>
+      </div>
+
+      <div class="table-wrap">
+        <table class="tracker-table">
+          <thead>
+            <tr>
+              <th class="selection-cell"><span class="visually-hidden">Select</span></th>
+              <th>Target Recipient</th>
+              <th>Sender Account</th>
+              <th>Phase</th>
+              <th>Subject</th>
+              <th>Status</th>
+              <th>Update</th>
+              <th>Time</th>
+            </tr>
+          </thead>
+          <tbody id="tracker-tbody">
+            <tr>
+              <td colspan="8" class="empty-cell">No outreach emails logged yet.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <section class="archive-panel" aria-labelledby="archive-heading">
+        <div class="card-header-compact">
+          <div>
+            <span class="eyebrow">Private Local Archive</span>
+            <h2 id="archive-heading">Saved Outreach</h2>
+          </div>
+          <span id="archive-count" class="meta-pill meta-pill-neutral">Locked</span>
+        </div>
+
+        <div id="archive-locked-panel" class="archive-controls">
+          <p class="muted">Archive access is verified by the backend; the password is not kept in the page.</p>
+          <div class="archive-password-row">
+            <input id="archive-password" type="password" autocomplete="current-password" placeholder="Archive password" aria-label="Archive password">
+            <button type="button" id="unlock-archive-btn" class="btn btn-secondary">Unlock Archive</button>
+          </div>
+        </div>
+
+        <div id="archive-unlocked-panel" hidden>
+          <div class="archive-controls">
+            <div class="archive-unlocked-header">
+              <span class="muted">Archive unlocked for this view.</span>
+              <button type="button" id="lock-archive-btn" class="btn btn-ghost btn-sm">Lock Archive</button>
+            </div>
+            <form id="archive-password-form" class="archive-password-row">
+              <input id="archive-current-password" type="password" autocomplete="current-password" placeholder="Current password" aria-label="Current archive password" required>
+              <input id="archive-new-password" type="password" autocomplete="new-password" placeholder="New password (4+ characters)" aria-label="New archive password" minlength="4" required>
+              <button type="submit" class="btn btn-secondary">Change Password</button>
+            </form>
+            <span class="hint">Use the current password to change or reset archive access.</span>
+          </div>
+
+          <div class="table-wrap">
+            <table class="tracker-table">
+              <thead>
+                <tr>
+                  <th>Target Recipient</th>
+                  <th>Sender Account</th>
+                  <th>Phase</th>
+                  <th>Subject</th>
+                  <th>Status</th>
+                  <th>Archived</th>
+                </tr>
+              </thead>
+              <tbody id="archive-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+    </section>
+  </main>
+
+  <dialog id="user-guide-dialog" class="user-guide-dialog" aria-labelledby="user-guide-title">
+    <div class="user-guide-shell">
+      <header class="user-guide-header">
+        <div>
+          <span class="eyebrow">Getting Started</span>
+          <h2 id="user-guide-title">HUNTER User Guide</h2>
+        </div>
+        <button type="button" id="close-user-guide-btn" class="btn btn-ghost btn-sm" aria-label="Close User Guide">Close</button>
+      </header>
+
+      <div class="user-guide-content">
+        <section class="guide-section">
+          <h3>1. Sender Ready status</h3>
+          <p>
+            The top-right badge counts enabled sender slots (Sender 1 through Sender 5) that have a
+            valid Gmail address and a complete 16-character Google App Password. A newly entered
+            password can appear ready before you save it, so click <strong>Save Sender Pool</strong>
+            to keep your changes. A count of <strong>1 Sender Ready</strong> means one sender has
+            those account details set up. Before sending, also save a Subject and Body for each active
+            sender and enter at least one valid recipient.
+          </p>
+        </section>
+
+        <section class="guide-section">
+          <h3>2. Get a Google App Password</h3>
+          <ol>
+            <li>First enable <strong>2-Step Verification</strong> on your Google Account.</li>
+            <li>Go to Google Account → Security → 2-Step Verification → App passwords, or open <a href="https://myaccount.google.com/apppasswords" target="_blank" rel="noopener noreferrer">myaccount.google.com/apppasswords</a>.</li>
+            <li>Create an App Password, copy its 16-character code, and paste it into that sender's App Password field.</li>
+          </ol>
+          <p class="guide-note">Changing your Google Account password revokes existing App Passwords. Create a new one and update the sender slot if that happens.</p>
+        </section>
+
+        <section class="guide-section">
+          <h3>3. Add one to five sender emails</h3>
+          <ol>
+            <li>Select Sender 1 through Sender 5 and switch each sender on or off with its Enable toggle.</li>
+            <li>For each sender you want to use, enter a Display Name, Gmail address, and 16-character App Password.</li>
+            <li>Add that sender's Subject and Body, then click <strong>Save Sender Pool</strong>.</li>
+            <li>To reuse the current Subject and Body, click <strong>Copy to All Active Senders</strong>. It copies the message text to enabled senders only.</li>
+          </ol>
+        </section>
+
+        <section class="guide-section">
+          <h3>4. Recipients and name placeholders</h3>
+          <p>Paste one recipient per line in the Targets box. You can enter an address alone or include a name, for example:</p>
+          <pre class="guide-example">email@domain.com
+Priya Sharma, priya.sharma@gmail.com</pre>
+          <p>Blank lines and duplicate addresses are skipped automatically. Use <code>{first_name}</code> or <code>{name}</code> in your Subject or Body to personalize each email. HUNTER uses the supplied name or infers a first name from the email address; if it cannot infer one, it uses “there”.</p>
+        </section>
+
+        <section class="guide-section">
+          <h3>5. Test Mode and Live Mode</h3>
+          <ul>
+            <li><strong>Test Mode:</strong> sends immediately with a 0-second delay to one or more addresses in the Targets box, and adds <code>[TEST]</code> to each Subject. This sends real email; it is not a dry run.</li>
+            <li><strong>Live Mode:</strong> sends separate emails through Gmail SMTP using the selected random delay: 60–80, 60–100, or 60–120 seconds. HUNTER does not impose an app-side daily cap; Google/Gmail limits still apply.</li>
+          </ul>
+        </section>
+
+        <section class="guide-section">
+          <h3>6. Outreach Tracker and archive</h3>
+          <p>Review sent records in the Outreach Tracker. Select rows and use <strong>Delete Selected</strong> to remove them, or choose <strong>Save &amp; Remove Selected</strong> to save them in the local <code>data/</code> archive and remove them from the active tracker.</p>
+          <p>To view saved records, enter the archive password (default: <code>user knew</code>) and click <strong>Unlock Archive</strong>. Click <strong>Lock Archive</strong> when you are done.</p>
+        </section>
+      </div>
+    </div>
+  </dialog>
+
+  <script src="/app.js?v=user-guide"></script>
+</body>
+</html>
