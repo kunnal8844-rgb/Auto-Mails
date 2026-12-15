@@ -39,7 +39,16 @@ from pypdf import PdfReader
 # Cross-platform paths (pathlib.Path)
 # ---------------------------------------------------------------------------
 BASE_DIR = Path(__file__).resolve().parent.parent
-DATA_DIR = BASE_DIR / "data"
+ENV_PATH = BASE_DIR / ".env"
+
+if ENV_PATH.exists():
+    load_dotenv(ENV_PATH, override=False)
+
+data_dir_value = os.getenv("HUNTER_DATA_DIR", "").strip()
+DATA_DIR = Path(data_dir_value).expanduser() if data_dir_value else BASE_DIR / "data"
+if not DATA_DIR.is_absolute():
+    DATA_DIR = BASE_DIR / DATA_DIR
+DATA_DIR = DATA_DIR.resolve()
 UPLOADS_DIR = DATA_DIR / "uploads"
 LEADS_CSV_PATH = DATA_DIR / "leads.csv"
 DRAFTS_JSON_PATH = DATA_DIR / "drafts.json"
@@ -49,13 +58,11 @@ DB_PATH = DATA_DIR / "outreach.db"
 ARCHIVE_JSON_PATH = DATA_DIR / "outreach_archive.json"
 ARCHIVE_AUTH_PATH = DATA_DIR / "outreach_archive_auth.json"
 FRONTEND_DIR = BASE_DIR / "frontend"
-ENV_PATH = BASE_DIR / ".env"
+logger = logging.getLogger(__name__)
 
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
-
-if ENV_PATH.exists():
-    load_dotenv(ENV_PATH, override=True)
+logger.info("Using HUNTER data directory: %s", DATA_DIR)
 
 VALID_STATUSES = {
     "DRAFTED",
@@ -71,7 +78,6 @@ ARCHIVE_DEFAULT_PASSWORD = os.getenv("ARCHIVE_DEFAULT_PASSWORD", "").strip()
 ARCHIVE_ALERT_EMAIL = os.getenv("ARCHIVE_ALERT_EMAIL", "").strip()
 ARCHIVE_HASH_ITERATIONS = 310_000
 ARCHIVE_FAILED_ATTEMPT_ALERT_THRESHOLD = 4
-logger = logging.getLogger(__name__)
 LEAD_COLUMNS = ["company", "role", "recruiter_name", "recruiter_email", "notes"]
 EMAIL_REGEX = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 EMAIL_IN_TEXT_REGEX = re.compile(
@@ -153,7 +159,11 @@ app = FastAPI(
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://127.0.0.1:8000", "http://localhost:8000"],
+    allow_origins=[
+        "http://127.0.0.1:8000",
+        "http://localhost:8000",
+        "https://auto-mails.onrender.com",
+    ],
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -333,7 +343,7 @@ def persist_env_updates(updates: dict[str, str]) -> None:
 
 
 # ---------------------------------------------------------------------------
-# SQLite database helpers (always closed cleanly for Windows)
+# SQLite database helpers (connections are closed cleanly on every platform)
 # ---------------------------------------------------------------------------
 @contextmanager
 def get_db_connection():
@@ -477,6 +487,10 @@ init_db()
 # ---------------------------------------------------------------------------
 # Multi-sender pool helpers (1 to 5 Gmail accounts, uncapped sending)
 # ---------------------------------------------------------------------------
+def _normalize_app_password(password: str) -> str:
+    return re.sub(r"\s+", "", password)
+
+
 def _default_sender_slots() -> list[dict[str, Any]]:
     cfg = get_settings()
     slots: list[dict[str, Any]] = []
@@ -517,13 +531,20 @@ def load_senders_raw() -> list[dict[str, Any]]:
             return defaults
 
         raw = read_json_file(SENDERS_JSON_PATH, None)
-        if not isinstance(raw, list) or len(raw) != MAX_SENDER_SLOTS:
-            defaults = _default_sender_slots()
-            write_json_file(SENDERS_JSON_PATH, defaults)
-            return defaults
+        if not isinstance(raw, list) or any(not isinstance(item, dict) for item in raw):
+            raise HTTPException(
+                status_code=500,
+                detail="Saved sender configuration is invalid; restore data/senders.json.",
+            )
 
         normalized: list[dict[str, Any]] = []
-        by_slot = {int(item.get("slot", 0)): item for item in raw if isinstance(item, dict)}
+        try:
+            by_slot = {int(item.get("slot", 0)): item for item in raw}
+        except (TypeError, ValueError) as exc:
+            raise HTTPException(
+                status_code=500,
+                detail="Saved sender configuration has an invalid slot number.",
+            ) from exc
         for slot_num in range(1, MAX_SENDER_SLOTS + 1):
             item = by_slot.get(slot_num, {})
             normalized.append(
@@ -532,7 +553,7 @@ def load_senders_raw() -> list[dict[str, Any]]:
                     "enabled": bool(item.get("enabled", slot_num == 1)),
                     "display_name": str(item.get("display_name", "")).strip(),
                     "gmail_user": str(item.get("gmail_user", "")).strip(),
-                    "app_password": str(item.get("app_password", "")).strip(),
+                    "app_password": _normalize_app_password(str(item.get("app_password", ""))),
                     "subject": str(item.get("subject", "")),
                     "body": str(item.get("body", "")),
                 }
@@ -564,8 +585,8 @@ def save_senders_updates(updates: list[SenderSlotUpdate]) -> list[dict[str, Any]
         if upd.clear_password:
             slot_data["app_password"] = ""
         elif upd.app_password is not None and upd.app_password.strip():
-            app_password = upd.app_password.strip()
-            if len(app_password.replace(" ", "")) != 16:
+            app_password = _normalize_app_password(upd.app_password)
+            if len(app_password) != 16:
                 raise HTTPException(
                     status_code=400,
                     detail=f"Sender #{upd.slot} App Password must contain 16 characters.",
@@ -592,7 +613,7 @@ def sanitize_senders(raw_senders: list[dict[str, Any]]) -> dict[str, Any]:
     for sender in raw_senders:
         email_key = sender["gmail_user"].lower()
         sent_today = sent_map.get(email_key, 0) if email_key else 0
-        has_pw = len(sender.get("app_password", "").replace(" ", "")) == 16
+        has_pw = len(_normalize_app_password(sender.get("app_password", ""))) == 16
         is_ready = bool(sender["enabled"] and EMAIL_REGEX.match(sender["gmail_user"]) and has_pw)
 
         if is_ready:
@@ -673,12 +694,21 @@ def read_json_file(path: Path, default: Any) -> Any:
         return default
     try:
         return json.loads(path.read_text(encoding="utf-8"))
-    except (json.JSONDecodeError, OSError):
-        return default
+    except json.JSONDecodeError as exc:
+        raise HTTPException(
+            status_code=500,
+            detail=f"Stored data file {path.name} contains invalid JSON.",
+        ) from exc
+    except OSError as exc:
+        logger.exception("Unable to read stored data file %s.", path.name)
+        raise HTTPException(
+            status_code=500,
+            detail=f"Unable to read stored data file {path.name}.",
+        ) from exc
 
 
 def write_json_file(path: Path, payload: Any) -> None:
-    path.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
+    _write_json_atomic(path, payload)
 
 
 def _write_json_atomic(path: Path, payload: Any) -> None:
@@ -712,7 +742,7 @@ def _load_archive_password_record() -> dict[str, Any]:
             if not ARCHIVE_DEFAULT_PASSWORD:
                 raise HTTPException(
                     status_code=500,
-                    detail="Configure ARCHIVE_DEFAULT_PASSWORD in .env before initializing the archive.",
+                    detail="Configure ARCHIVE_DEFAULT_PASSWORD in the service environment before initializing the archive.",
                 )
             record = _new_archive_password_record(ARCHIVE_DEFAULT_PASSWORD)
             _write_json_atomic(ARCHIVE_AUTH_PATH, record)
@@ -774,7 +804,7 @@ def _read_archive_records() -> list[dict[str, Any]]:
     return records
 
 
-def _require_local_page_origin(request: Request) -> None:
+def _require_allowed_page_origin(request: Request) -> None:
     origin = request.headers.get("origin")
     if not origin:
         return
@@ -786,10 +816,16 @@ def _require_local_page_origin(request: Request) -> None:
             detail="This operation is only allowed from the local HUNTER page.",
         ) from exc
     request_host = request.headers.get("host", "").lower()
+    hostname = (parsed_origin.hostname or "").lower()
+    is_local_page = hostname in ("localhost", "127.0.0.1", "::1")
+    is_render_page = (
+        parsed_origin.scheme == "https"
+        and hostname == "auto-mails.onrender.com"
+    )
     if (
         parsed_origin.scheme not in ("http", "https")
         or parsed_origin.netloc.lower() != request_host
-        or parsed_origin.hostname not in ("localhost", "127.0.0.1", "::1")
+        or not (is_local_page or is_render_page)
     ):
         raise HTTPException(
             status_code=403,
@@ -1027,6 +1063,56 @@ def generate_single_draft(
 # ---------------------------------------------------------------------------
 # Gmail SMTP & Direct Multi-Sender Execution
 # ---------------------------------------------------------------------------
+def _safe_send_error(exc: Exception, app_password: str) -> str:
+    if isinstance(exc, smtplib.SMTPAuthenticationError):
+        response = exc.smtp_error
+        if isinstance(response, bytes):
+            response = response.decode("utf-8", errors="replace")
+        message = f"Gmail SMTP authentication failed (code {exc.smtp_code}): {response}"
+    elif isinstance(exc, smtplib.SMTPServerDisconnected):
+        message = "Gmail SMTP server disconnected before completing the send."
+    elif isinstance(exc, smtplib.SMTPRecipientsRefused):
+        codes = sorted({str(reply[0]) for reply in exc.recipients.values()})
+        message = f"Gmail rejected the recipient (SMTP code(s): {', '.join(codes)})."
+    elif isinstance(exc, smtplib.SMTPResponseException):
+        response = exc.smtp_error
+        if isinstance(response, bytes):
+            response = response.decode("utf-8", errors="replace")
+        message = f"Gmail SMTP rejected the request (code {exc.smtp_code}): {response}"
+    elif isinstance(exc, OSError):
+        detail = str(exc).strip()
+        message = f"SMTP network error ({type(exc).__name__})"
+        if detail:
+            message = f"{message}: {detail}"
+    elif isinstance(exc, smtplib.SMTPException):
+        detail = str(exc).strip() or "SMTP protocol error."
+        message = f"Gmail SMTP error ({type(exc).__name__}): {detail}"
+    else:
+        detail = str(exc).strip() or "No additional details were provided."
+        message = f"Email send failed ({type(exc).__name__}): {detail}"
+
+    for secret in {app_password, _normalize_app_password(app_password)}:
+        if secret:
+            message = message.replace(secret, "[redacted]")
+    return message
+
+
+def _log_send_failure(
+    *,
+    sender_slot: int,
+    sender_email: str,
+    recipient_email: str,
+    error: str,
+) -> None:
+    logger.error(
+        "Email send failed for sender #%s (%s) to %s: %s",
+        sender_slot,
+        sender_email,
+        recipient_email,
+        error,
+    )
+
+
 def send_via_gmail_smtp(
     *,
     gmail_user: str,
@@ -1042,7 +1128,7 @@ def send_via_gmail_smtp(
     msg["Subject"] = subject
     msg.set_content(body)
 
-    cleaned_password = app_password.replace(" ", "")
+    cleaned_password = _normalize_app_password(app_password)
     with smtplib.SMTP("smtp.gmail.com", 587, timeout=25) as server:
         server.ehlo()
         server.starttls()
@@ -1078,7 +1164,8 @@ def _send_archive_security_alert() -> None:
             ),
         )
     except (OSError, smtplib.SMTPException) as exc:
-        logger.error("Archive security alert email failed (%s).", type(exc).__name__)
+        error = _safe_send_error(exc, settings["gmail_app_password"])
+        logger.error("Archive security alert email failed: %s", error)
 
 
 def _extract_first_name(email: str, explicit_name: str = "") -> str:
@@ -1174,7 +1261,7 @@ def _validate_direct_send_inputs(
         for s in raw_senders
         if s["enabled"]
         and EMAIL_REGEX.match(s["gmail_user"])
-        and len(s["app_password"].replace(" ", "")) == 16
+        and len(_normalize_app_password(s["app_password"])) == 16
         and bool(s["subject"].strip())
         and bool(s["body"].strip())
     ]
@@ -1315,7 +1402,13 @@ def _execute_send_batch(
             status = success_status
         except Exception as exc:
             status = "FAILED"
-            error_msg = str(exc)
+            error_msg = _safe_send_error(exc, chosen_sender["app_password"])
+            _log_send_failure(
+                sender_slot=sender_slot,
+                sender_email=sender_email,
+                recipient_email=actual_to,
+                error=error_msg,
+            )
 
         domain = intended_email.split("@")[-1] if "@" in intended_email else "direct"
         log_id = insert_log(
@@ -1568,7 +1661,13 @@ def update_config(payload: ConfigUpdate) -> dict[str, Any]:
             raise HTTPException(status_code=400, detail="Invalid GMAIL_USER email address.")
         env_updates["GMAIL_USER"] = val
     if payload.gmail_app_password is not None and payload.gmail_app_password.strip():
-        env_updates["GMAIL_APP_PASSWORD"] = payload.gmail_app_password.strip()
+        app_password = _normalize_app_password(payload.gmail_app_password)
+        if len(app_password) != 16:
+            raise HTTPException(
+                status_code=400,
+                detail="GMAIL_APP_PASSWORD must contain 16 characters.",
+            )
+        env_updates["GMAIL_APP_PASSWORD"] = app_password
     if payload.your_test_gmail is not None:
         val = payload.your_test_gmail.strip()
         if val and not EMAIL_REGEX.match(val):
@@ -1850,7 +1949,13 @@ def send_emails(payload: SendRequest | None = None) -> dict[str, Any]:
             status = success_status
         except Exception as exc:
             status = "FAILED"
-            error_msg = str(exc)
+            error_msg = _safe_send_error(exc, cfg["gmail_app_password"])
+            _log_send_failure(
+                sender_slot=1,
+                sender_email=cfg["gmail_user"],
+                recipient_email=recipient,
+                error=error_msg,
+            )
 
         log_id = insert_log(
             lead_id=draft.get("lead_id", ""),
@@ -1905,7 +2010,7 @@ def list_logs() -> dict[str, Any]:
 
 @app.post("/api/logs/delete")
 def delete_logs(payload: LogIdsRequest, request: Request) -> dict[str, Any]:
-    _require_local_page_origin(request)
+    _require_allowed_page_origin(request)
     ids = list(dict.fromkeys(payload.ids))
     if any(log_id <= 0 for log_id in ids):
         raise HTTPException(status_code=400, detail="Log IDs must be positive integers.")
@@ -1922,7 +2027,7 @@ def delete_logs(payload: LogIdsRequest, request: Request) -> dict[str, Any]:
 
 @app.post("/api/archive/save")
 def archive_logs(payload: LogIdsRequest, request: Request) -> dict[str, Any]:
-    _require_local_page_origin(request)
+    _require_allowed_page_origin(request)
     ids = list(dict.fromkeys(payload.ids))
     if any(log_id <= 0 for log_id in ids):
         raise HTTPException(status_code=400, detail="Log IDs must be positive integers.")
@@ -1966,7 +2071,7 @@ def unlock_archive(
     request: Request,
     background_tasks: BackgroundTasks,
 ) -> dict[str, Any] | JSONResponse:
-    _require_local_page_origin(request)
+    _require_allowed_page_origin(request)
     if not _verify_archive_password(payload.password):
         if _record_archive_auth_failure():
             background_tasks.add_task(_send_archive_security_alert)
@@ -1983,7 +2088,7 @@ def unlock_archive(
 
 @app.post("/api/archive/password")
 def update_archive_password(payload: ArchivePasswordUpdate, request: Request) -> dict[str, Any]:
-    _require_local_page_origin(request)
+    _require_allowed_page_origin(request)
     if not _verify_archive_password(payload.current_password):
         raise HTTPException(status_code=401, detail="Current archive password is incorrect.")
     with _ARCHIVE_AUTH_LOCK:

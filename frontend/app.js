@@ -37,6 +37,17 @@
     el.hidden = false;
   }
 
+  function summarizeSendFailures(results) {
+    const failed = (results || []).filter((result) => result.status === "FAILED");
+    if (!failed.length) return "";
+    const examples = failed.slice(0, 2).map((result) => {
+      const sender = result.sender_slot ? `Sender #${result.sender_slot}: ` : "";
+      return `${sender}${result.error || "No additional error details."}`;
+    });
+    const remaining = failed.length - examples.length;
+    return ` Failure details: ${examples.join("; ")}${remaining ? `; and ${remaining} more` : ""}`;
+  }
+
   async function apiFetch(url, options = {}) {
     const res = await fetch(url, options);
     const data = await res.json().catch(() => ({}));
@@ -675,7 +686,7 @@
         } else {
           const prefix = job.status === "stopped" ? "Live campaign stopped: " : "Live campaign finished: ";
           showBanner(
-            `${prefix}${summary.sent_count || 0} sent, ${summary.failed_count || 0} failed.`,
+            `${prefix}${summary.sent_count || 0} sent, ${summary.failed_count || 0} failed.${summarizeSendFailures(summary.results)}`,
             summary.failed_count ? "error" : "success"
           );
         }
@@ -727,7 +738,7 @@
         const s = res.summary || {};
         await Promise.all([loadLogs(), loadSendersOnly()]);
         showBanner(
-          `Test Mode complete (0s delay): ${s.sent_count || 0} TEST_SENT to listed recipients, ${s.failed_count || 0} failed.`,
+          `Test Mode complete (0s delay): ${s.sent_count || 0} TEST_SENT to listed recipients, ${s.failed_count || 0} failed.${summarizeSendFailures(s.results)}`,
           s.failed_count ? "error" : "success"
         );
         sendBtn.disabled = false;
